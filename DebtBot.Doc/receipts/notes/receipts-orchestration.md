@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: feedback
   originSessionId: 2d61b037-4fe9-4bda-b282-d89cc71bca09
-  modified: 2026-11-28T16:27:43.205Z
+  modified: 2026-11-28T21:08:48.077Z
 ---
 
 The receipts series of DebtBot, started 2026-11-27 after series 2 (PR #35) and the receipt plan (PR #36) were merged to main. Run like [[series-2-orchestration]] and [[web-ui-orchestration]] with the `orchestrate-tasks` skill.
@@ -36,6 +36,7 @@ The receipts series of DebtBot, started 2026-11-27 after series 2 (PR #35) and t
 - 2026-11-28: T3 (receipt UI, mockups first) started as worker "DebtBot R T3 receipt UI", id 3b5c0327.
 - 2026-11-28: T3 merged into receipts. User decisions in its mockups (round 3): no Form/Text switch, New bill fills the form and Paste text fills the text; the Profile setting is "New bill opens: Form / Paste text" (always shown, stored in receiptOpenIn, drives the sidebar link and the bot's link landing); Replace keeps people, clears payments. /bills/new/receipt, /bills/new/paste/receipt, ?receipt= load. vitest 165, .NET 425; I rebuilt the frontend and .NET and reran vitest. t3check 29/29. Worker 3b5c0327 stopped, cleaned up.
 - 2026-11-28: T4 brief (e2e, upgrade, docs, PR description, real run with the user's pasted key) written; T4 started as worker "DebtBot R T4 receipt e2e", id 66a0fe06.
+- 2026-11-28: T4 merged into receipts: receipts folded into web-ui/e2e (runs 2–5 API 100/100, browser 101/101), upgrade from local main 28/28. Real run with the user's key: 4 real receipts × web form, web text, bot = 12/12 OK in 2.5–8.3 s, nemotron, exact totals. Fixes from it: `Llm:Reasoning` default off (nemotron was 17–77 s), a plain discount under the last item comes off that item, comma before 4 digits is decimal, quantities read their first number. FallbackModels now particle-1 then gemma (gemma free 429 every time). 449 .NET tests (I reran: 449/449). PR #38 body set from `pr-description.md` via gh api PATCH. Worker 66a0fe06 stopped, cleaned up. The key is in no repo file, but it is in the T4 worker's session transcript (the user pasted it there; ~/.claude/projects/*task-04/66a0fe06-*.jsonl): told the user. Waiting for the user to say when to mark #38 ready.
 
 **Why:** the user wants a clean context per task, mockup approval per view, and a durable record.
 **How to apply:** follow this and the skill for every receipts task. Related: [[web-ui-palette]].
