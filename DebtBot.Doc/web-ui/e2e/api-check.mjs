@@ -218,6 +218,144 @@ const all = await raw(t.anna, 'POST', `/Users/${ids.grisha}/tokens/revoke-all`)
 check('revoke-all (admin) → { revoked: 2 }; his tokens → 401', all.status === 200 && all.body.revoked === 2 && (await tokStatus(ro.token, 'GET', '/Debts/Own')) === 401, `${all.status} ${JSON.stringify(all.body)}`)
 await expectStatus(404, 'anna', 'POST', '/Users/3fa85f64-5717-4562-b3fc-2c963f66afa6/tokens/revoke-all')
 
+// ---------- Receipts (since receipts T4): the fake LLM provider, 12 an hour per user (compose.e2e.yml) ----------
+// Who reads what, so each per-user limit is only spent where it's checked: Boris the drafts and the errors, Lena the
+// limit, Grisha the bot. Anna's reads are left for check.mjs.
+// A real 1×1 PNG; the fake ignores the pixels and answers with the fixture named in the file name (or the caption).
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+async function receipt(token, name, bytes = PNG) {
+  const form = new FormData()
+  form.append('image', new Blob([bytes], { type: 'image/png' }), name)
+  const r = await fetch(`${BASE}/Bills/receipt`, { method: 'POST', headers: token ? { Authorization: `Bearer ${token}` } : {}, body: form })
+  const text = await r.text()
+  let body = text
+  try {
+    body = JSON.parse(text)
+  } catch {
+    /* text */
+  }
+  return { status: r.status, body, retryAfter: r.headers.get('retry-after') }
+}
+check('auth/config: receiptParse with the fake model', config.receiptParse === true && config.receiptModel === 'fake/receipt-fixtures', JSON.stringify(config))
+check('anonymous POST Bills/receipt → 401', (await receipt(null, 'cafe-eur.png')).status === 401)
+const cafe = await receipt(t.boris, 'cafe-eur.png')
+const cd = cafe.body
+check(
+  'POST Bills/receipt → the cafe draft (EUR, 39.50, 4 lines, the bill text with Boris as the stand-in)',
+  cafe.status === 200 && cd.description === 'Corner Café' && cd.currencyCode === 'EUR' && cd.totalWithTips === 39.5 && cd.lines.length === 4 && cd.model === 'fake/receipt-fixtures' && cd.text.startsWith('Corner Café\n\n39.50\nEUR\n\n39.50 @boris_iv\n'),
+  `${cafe.status} ${JSON.stringify(cd).slice(0, 300)}`,
+)
+const preview = await fetch(`${BASE}/Bills/text/preview`, { method: 'POST', headers: { Authorization: `Bearer ${t.boris}`, 'Content-Type': 'text/plain' }, body: cd.text }).then((r) => r.json())
+check('…its text parses on Paste text preview (4 lines, 39.50)', preview.isValid === true && preview.result.lines.length === 4 && preview.result.totalWithTips === 39.5, JSON.stringify(preview.errors))
+const shop = await receipt(t.boris, 'supermarket-discount.png')
+check(
+  'a discount is folded into the lines, with a warning (no line at or below zero)',
+  shop.status === 200 && shop.body.totalWithTips === 12.06 && shop.body.lines.every((l) => l.subtotal > 0) && shop.body.warnings.some((w) => w.code === 'discountSpread' && /spread over all lines/.test(w.message)),
+  JSON.stringify(shop.body.warnings),
+)
+const own = await raw(t.boris, 'GET', `/Bills/receipt/${cd.id}`)
+check('GET Bills/receipt/{id}: 200 for the owner', own.status === 200 && own.body.id === cd.id && own.body.text === cd.text, `${own.status}`)
+const other = await raw(t.lena, 'GET', `/Bills/receipt/${cd.id}`)
+check('…404 notFound for someone else, and for an unknown id', other.status === 404 && other.body.code === 'notFound' && (await status('boris', 'GET', '/Bills/receipt/00000000-0000-0000-0000-000000000000')) === 404, `${other.status}`)
+for (const [name, code, expected] of [
+  ['not-a-receipt.png', 'notAReceipt', 422],
+  ['broken-json.png', 'unreadable', 422],
+  ['busy.png', 'busy', 503],
+]) {
+  const r = await receipt(t.boris, name)
+  check(`${name} → ${expected} ${code} with a message`, r.status === expected && r.body.code === code && r.body.message?.length > 0, `${r.status} ${JSON.stringify(r.body)}`)
+}
+const heic = await receipt(t.boris, 'IMG_0001.HEIC', Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypheic'), Buffer.alloc(12)]))
+check('a HEIC file → 415 heicNotSupported', heic.status === 415 && heic.body.code === 'heicNotSupported', `${heic.status}`)
+const big = await receipt(t.boris, 'cafe-eur.png', Buffer.concat([PNG, Buffer.alloc(5 * 1024 * 1024 + 1 - PNG.length)]))
+check('5 MB + 1 byte → 413 tooLarge', big.status === 413 && big.body.code === 'tooLarge', `${big.status}`)
+const lenaRead = await call(t.lena, 'POST', '/profile/tokens', { name: 'e2e receipts read', scope: 'Read', expiresInDays: 30 })
+const roReceipt = await receipt(lenaRead.token, 'cafe-eur.png')
+check('a read-only token → 403 (and the model isn’t called)', roReceipt.status === 403, `${roReceipt.status}`)
+await call(t.lena, 'DELETE', `/profile/tokens/${lenaRead.id}`)
+// The limit: 12 an hour (the read-only refusal didn't count).
+let firstLimited = 0
+let limitedBody
+let limitedRetry
+for (let i = 1; i <= 13 && !firstLimited; i++) {
+  const r = await receipt(t.lena, 'tips-outside.png')
+  if (r.status === 429) [firstLimited, limitedBody, limitedRetry] = [i, r.body, r.retryAfter]
+}
+check(
+  'the 13th receipt in an hour → 429 rateLimited (hour) with Retry-After',
+  firstLimited === 13 && limitedBody.code === 'rateLimited' && limitedBody.window === 'hour' && Number(limitedRetry) > 3000 && limitedBody.retryAfterSeconds > 3000,
+  `first 429 at ${firstLimited} ${JSON.stringify(limitedBody)} Retry-After ${limitedRetry}`,
+)
+check('…another user is unaffected', (await receipt(t.grisha, 'cafe-eur.png')).status === 200)
+// The Profile setting (Anna's is left as Form for check.mjs).
+const lp = await call(t.lena, 'GET', '/profile')
+const toText = await call(t.lena, 'PUT', '/profile', { displayName: lp.displayName, phone: lp.phone, email: lp.email, receiptOpenIn: 'Text' })
+const keptText = await call(t.lena, 'PUT', '/profile', { displayName: lp.displayName, phone: lp.phone, email: lp.email })
+check('Profile receiptOpenIn: Form → Text, kept when left out, 400 for an unknown value',
+  lp.receiptOpenIn === 'Form' && toText.receiptOpenIn === 'Text' && keptText.receiptOpenIn === 'Text' && (await status('lena', 'PUT', '/profile', { displayName: lp.displayName, receiptOpenIn: 7 })) === 400)
+await call(t.lena, 'PUT', '/profile', { displayName: lp.displayName, phone: lp.phone, email: lp.email, receiptOpenIn: 'Form' })
+
+// ---------- Receipts: the bot, through the Development-only POST dev/telegram/update (admin only) ----------
+// Grisha (Telegram id 200005, the bot started in seed.mjs) sends the photos; the replies come back instead of going to
+// Telegram, and the photo is served from the `file` field.
+const grishaTg = { id: 200005, is_bot: false, first_name: 'Grisha', username: 'grisha_v' }
+let messageId = 1000
+async function botUpdate(message, file = PNG, from = grishaTg) {
+  const form = new FormData()
+  form.append('update', JSON.stringify({ update_id: messageId, message: { message_id: messageId++, date: Math.floor(Date.now() / 1000), from, ...message } }))
+  if (file) form.append('file', new Blob([file], { type: 'image/png' }), 'photo.png')
+  const r = await fetch(`${BASE}/dev/telegram/update`, { method: 'POST', headers: { Authorization: `Bearer ${t.anna}` }, body: form })
+  const text = await r.text()
+  if (r.status !== 200) throw new Error(`dev/telegram/update → ${r.status} ${text}`)
+  return JSON.parse(text)
+}
+const devRefused = await fetch(`${BASE}/dev/telegram/update`, { method: 'POST', headers: { Authorization: `Bearer ${t.boris}` }, body: new FormData() })
+check('the dev update path is admin-only', devRefused.status === 403, `${devRefused.status}`)
+const privateChat = { id: 200005, type: 'private', first_name: 'Grisha' }
+const photo = [
+  { file_id: 'small', file_unique_id: 's', width: 90, height: 120, file_size: 1000 },
+  { file_id: 'big', file_unique_id: 'b', width: 960, height: 1280, file_size: PNG.length },
+]
+const unescape = (s) => s.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&')
+const botPhoto = await botUpdate({ chat: privateChat, photo, caption: 'supermarket-discount' })
+const reply = botPhoto.replies[0]
+const billText = unescape(/<pre>([\s\S]*)<\/pre>/.exec(reply?.text ?? '')?.[1] ?? '')
+const button = reply?.inlineKeyboard?.[0]?.[0]
+check(
+  'bot, a private photo: one reply with the bill as /AddBill in a code block, no negative line, the hint, the warning, the privacy note',
+  botPhoto.replies.length === 1 &&
+    JSON.stringify(botPhoto.downloads) === '["dev/big"]' &&
+    billText.startsWith('/AddBill\nFreshMart 2026-11-21\n\n12.06\nEUR\n\n12.06 @grisha_v\n') &&
+    !/\n-/.test(billText) &&
+    reply.text.includes('People and payers are you for now') &&
+    reply.text.includes('was spread over all lines') &&
+    reply.text.includes('The receipt is sent to an AI service (OpenRouter, model fake/receipt-fixtures)'),
+  reply?.text,
+)
+check('…and the "Open in the web form" button to /bills/new?receipt=<id>', button?.text === 'Open in the web form' && button.url.startsWith('https://debts.example.com/bills/new?receipt='), JSON.stringify(reply?.inlineKeyboard))
+const botDraft = button?.url.split('receipt=')[1]
+check('…its draft opens for Grisha and is 404 for Boris', (await status('grisha', 'GET', `/Bills/receipt/${botDraft}`)) === 200 && (await status('boris', 'GET', `/Bills/receipt/${botDraft}`)) === 404)
+const second = await botUpdate({ chat: privateChat, photo, caption: 'cafe-eur' })
+check('bot, the second photo in the chat: the short footer, not the note', second.replies[0]?.text.includes('Read by an AI service (OpenRouter, fake/receipt-fixtures).') && !second.replies[0].text.includes("Don't send receipts"), second.replies[0]?.text)
+const group = { id: -100777, type: 'supergroup', title: 'Flatmates' }
+const ignored = await botUpdate({ chat: group, photo, caption: 'lunch' })
+check('bot, a group photo without a mention: ignored (no reply, no download)', ignored.replies.length === 0 && ignored.downloads.length === 0, JSON.stringify(ignored))
+const mentioned = await botUpdate({ chat: group, photo, caption: 'bot, lunch', caption_entities: [{ type: 'text_mention', offset: 0, length: 3, user: { id: 1, is_bot: true, first_name: 'Debt bot' } }] })
+check('bot, a group photo that mentions the bot: read, with that chat’s own note', mentioned.replies.length === 1 && mentioned.replies[0].chatId === group.id && mentioned.replies[0].text.includes("Don't send receipts"))
+// The reply's bill, copied and sent back as a message (with the entities Telegram would add), makes the bill.
+const entities = [{ type: 'bot_command', offset: 0, length: '/AddBill'.length }]
+for (let at = billText.indexOf('@grisha_v'); at >= 0; at = billText.indexOf('@grisha_v', at + 1)) entities.push({ type: 'mention', offset: at, length: '@grisha_v'.length })
+await botUpdate({ chat: privateChat, text: billText, entities }, null)
+const madeBill = (await call(t.grisha, 'GET', '/Bills?countPerPage=100')).items.find((x) => x.description === 'FreshMart 2026-11-21')
+const made = madeBill && (await call(t.grisha, 'GET', `/Bills/${madeBill.id}`))
+check(
+  'bot: the reply text sent back as /AddBill made the bill (12.06 EUR, the folded lines)',
+  made?.totalWithTips === 12.06 && made.currencyCode === 'EUR' && made.creator.id === ids.grisha && made.lines.map((l) => l.subtotal.toFixed(2)).sort().join() === '1.19,2.30,3.41,5.16',
+  JSON.stringify(made?.lines?.map((l) => l.subtotal)),
+)
+const notReceiptBot = await botUpdate({ chat: privateChat, photo, caption: 'not-a-receipt' })
+check('bot: not a receipt gets the web’s message', notReceiptBot.replies[0]?.text.startsWith("This doesn't look like a receipt."), notReceiptBot.replies[0]?.text)
+
 const failed = results.filter((x) => !x).length
 console.log(`\napi: ${results.length - failed}/${results.length} passed`)
 process.exit(failed ? 1 : 0)

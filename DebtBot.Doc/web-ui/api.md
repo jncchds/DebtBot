@@ -271,6 +271,8 @@ interface ReceiptDraft {
 
 - **Limits:** per user, `Llm:UserHourlyLimit` (10) in a rolling hour and `Llm:UserDailyLimit` (30) in a rolling day, counted together for the web, API tokens and the bot. Every call that reaches the model counts, failed or not; calls refused before that (feature off, bad image, read-only token) don't. The counts are in memory, so a restart resets them. API tokens also keep their per-token limit.
 - **Retries:** the server asks the model at most twice: once more on invalid JSON, an answer off the schema, a 5xx or a timeout. Busy (429/402) and not-a-receipt aren't retried.
+- **The web's use** (receipts T3): `/bills/new/receipt` and `/bills/new/paste/receipt` post the shrunk photo (JPEG, at most 1600 px, about 1 MB) and fill the page; the client retries once on a 5xx, `timeout` or a broken connection, never on `busy`. The bot's link `/bills/new?receipt=<id>` reads `GET Bills/receipt/{id}`.
+- **Development only:** `POST dev/telegram/update` (admin, 404 outside Development, hidden from Swagger) runs a Bot API update through the real update handler without Telegram: a multipart form with `update` (the update's JSON) and an optional `file` (served as the photo's download). It returns `{ replies, downloads }`, the messages the bot would have sent. The e2e set drives the bot's receipt path with it.
 
 ## API tokens (series 2, T2)
 Personal access tokens let a script or an app call the API as the user, with every access rule above applying unchanged.

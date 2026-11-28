@@ -2,7 +2,8 @@
 // 1. A tour of every page as admin (Anna), regular user (Boris) and subscriber (Clara), at 1280 and 390 px, light and
 //    dark: the page loads its data, nothing is wider than the screen, the console stays clean; a screenshot of each.
 // 2. Flows: sign-in/refresh/sign-out, Bills and the way back to the list, a draft's actions, New bill (form and
-//    paste), Exchange, Contacts, Subscriptions, Profile, Admin (Users, Merge, All bills), Following.
+//    paste), Exchange, Contacts, Subscriptions, Profile, Admin (Users, Merge, All bills), Following; receipts (the
+//    form and the text from a receipt, Replace, an error, the bot's link, Profile's "New bill opens"), with the fake LLM.
 // Usage: node check.mjs <screenshot dir> [--no-tour] [--no-flows]
 import { mkdirSync } from 'node:fs'
 import { launch } from './lib/cdp.mjs'
@@ -168,6 +169,8 @@ const tour = {
     ['bill-exchange', `/bills/${bills.exClara.forwardBillId}`, 'Exchange rate'],
     ['new-bill', '/bills/new', 'People on this bill'],
     ['new-bill-paste', '/bills/new/paste', 'Bill text'],
+    ['new-bill-receipt', '/bills/new/receipt', 'hoose a photo'], // "Take or choose a photo" on phones
+    ['new-bill-paste-receipt', '/bills/new/paste/receipt', 'hoose a photo'],
     ['exchange', '/exchange', 'New exchange'],
     ['spendings', '/spendings', 'Pizza night'],
     ['contacts', '/contacts', 'Mum'],
@@ -444,6 +447,128 @@ if (FLOWS) {
     await shots('flow-paste')
     await b.click('main button', 'Save as draft')
     await b.waitFor('document.querySelector("main h1")?.innerText === "Taxi home"')
+  })
+
+  // ----- Receipts (since receipts T4): the fake LLM provider answers with the fixture named in the upload's file name -----
+  const field = (sel) => b.eval(`document.querySelector(${JSON.stringify(sel)})?.value ?? null`)
+  const inputs = () => b.eval('[...document.querySelectorAll("main input")].map((i) => i.value)')
+  /** Picks a 1200×1600 PNG named `name` in the receipt panel's file input (the page shrinks it to JPEG first). */
+  const upload = (name) =>
+    b.eval(`(async () => { const c = document.createElement('canvas'); c.width = 1200; c.height = 1600; const x = c.getContext('2d');
+      x.fillStyle = '#fff'; x.fillRect(0, 0, 1200, 1600); x.fillStyle = '#000'; x.font = '60px sans-serif';
+      for (let i = 0; i < 20; i++) x.fillText('ITEM ' + i + '   ' + (i * 1.37).toFixed(2), 80, 120 + i * 70);
+      const blob = await new Promise((r) => c.toBlob(r, 'image/png')); const f = new File([blob], ${JSON.stringify(name)}, { type: 'image/png' });
+      const dt = new DataTransfer(); dt.items.add(f); const input = document.querySelector('main input[type=file]');
+      input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true })); return f.size })()`)
+  /** A draft read through the API (as the bot's button would point to), by fixture name. */
+  async function apiDraft(fixture) {
+    const form = new FormData()
+    form.append('image', new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')], { type: 'image/png' }), `${fixture}.png`)
+    const r = await fetch(`${URL0}/api/v1/Bills/receipt`, { method: 'POST', headers: { Authorization: `Bearer ${tok.anna}` }, body: form })
+    expect(r.status === 200, `POST Bills/receipt ${fixture} → ${r.status}`)
+    return r.json()
+  }
+  async function emptyForm() {
+    await b.goto(`${URL0}/bills/new`)
+    await loaded('People on this bill')
+    if (await b.eval('[...document.querySelectorAll("main button")].some(x => x.innerText.includes("Clear form"))')) await b.click('main button', 'Clear form')
+  }
+
+  await step('Receipt on New bill: the panel (privacy note, no switch), the form filled from it, the warning above the lines', async () => {
+    await emptyForm()
+    await b.click('main a', 'From a receipt')
+    await b.waitFor('location.pathname === "/bills/new/receipt"')
+    const t = await main()
+    expect(t.includes('Choose a photo') && t.includes('It fills this form') && t.includes('model fake/receipt-fixtures') && !t.includes('Open in'), `the panel: ${t.slice(0, 300)}`)
+    await upload('supermarket-discount.png')
+    await b.waitFor('location.pathname === "/bills/new"', 20000)
+    await b.waitText('Milk 1L')
+    const vals = await inputs()
+    expect((await field('main textarea')) === 'FreshMart 2026-11-21' && vals.includes('EUR') && vals.includes('12.06'), `the form: ${JSON.stringify(vals)}`)
+    const t2 = await main()
+    expect(['Rye bread', 'Gouda cheese', 'Apples ×1.235', '5.16'].every((s) => t2.includes(s)) && t2.includes('was spread over all lines') && !t2.includes('Choose a photo'), 'lines or warning missing')
+    await shots('flow-receipt-form')
+    await b.click('main button[aria-label="Dismiss"]')
+    expect(!(await main()).includes('was spread over all lines'), 'the warning is still there')
+  })
+
+  await step('Receipt on a filled form: "Replace the form?" — Keep, then Replace', async () => {
+    await b.click('main a', 'From a receipt')
+    await b.waitFor('location.pathname === "/bills/new/receipt"')
+    await upload('cafe-eur.png')
+    await b.waitText('Replace the form?', 20000)
+    await b.click('main button', 'Keep my form')
+    expect((await field('main textarea')) === 'FreshMart 2026-11-21', 'Keep changed the form')
+    await upload('cafe-eur.png')
+    await b.waitText('Replace the form?', 20000)
+    await b.click('main button', 'Replace')
+    await b.waitFor('location.pathname === "/bills/new"')
+    expect((await field('main textarea')).startsWith('Corner Café'), `after Replace: ${await field('main textarea')}`)
+    expect((await inputs()).includes('2026-11-20T19:42'), 'the receipt’s printed time')
+  })
+
+  await step('Receipt error: one message, the form kept', async () => {
+    await b.click('main a', 'From a receipt')
+    await b.waitFor('location.pathname === "/bills/new/receipt"')
+    await upload('not-a-receipt.png')
+    await b.waitText("This doesn't look like a receipt.", 20000)
+    expect((await field('main textarea')).startsWith('Corner Café'), 'the form changed')
+  }, { allow: [/status of 422/] })
+
+  await step('Receipt on Paste text: the bill text, the hint, the warning, the preview', async () => {
+    await b.goto(`${URL0}/bills/new/paste`)
+    await loaded('Bill text')
+    await b.fill('main textarea', '')
+    await b.click('main a', 'From a receipt')
+    await b.waitFor('location.pathname === "/bills/new/paste/receipt"')
+    expect((await main()).includes('It fills the bill text below'), 'the panel on Paste text')
+    await upload('supermarket-discount.png')
+    await b.waitFor('location.pathname + location.search === "/bills/new/paste?preview=1"', 20000)
+    await b.waitText('Looks good', 20000)
+    const t = await main()
+    expect((await field('main textarea')).startsWith('FreshMart 2026-11-21\n\n12.06\nEUR\n\n12.06 @anna_petrova') && t.includes('People and payers are you for now; change them before saving.') && t.includes('was spread over all lines'), 'text, hint or warning missing')
+    await shots('flow-receipt-paste')
+  })
+
+  await step('The bot’s link: ?receipt=<id> fills the form and leaves the URL; an unknown id says so', async () => {
+    await emptyForm()
+    const draft = await apiDraft('tips-outside')
+    await b.goto(`${URL0}/bills/new?receipt=${draft.id}`)
+    await b.waitFor(`document.querySelector('main textarea')?.value === ${JSON.stringify(draft.description)}`, 20000)
+    expect((await b.path()) === '/bills/new', `the URL: ${await b.path()}`)
+    await b.goto(`${URL0}/bills/new?receipt=00000000-0000-0000-0000-000000000000`)
+    await b.waitText("This receipt has expired or isn't yours.", 20000)
+    expect((await field('main textarea')) === draft.description && (await b.path()) === '/bills/new', 'the 404 changed the form or kept the URL')
+    await b.click('main button', 'Clear form')
+  }, { allow: [/status of 404/] })
+
+  await step('Profile › New bill opens: Paste text moves ➕ New bill and the bot’s link to Paste text; back to Form', async () => {
+    await b.goto(`${URL0}/profile`)
+    await b.waitText('New bill opens')
+    const save = `(() => { const s = [...document.querySelectorAll('main section')].find((e) => e.innerText.includes('New bill opens')); const btn = s && s.querySelector('button[type=submit]'); if (!btn) return false; btn.click(); return true })()`
+    await b.click('main label', '📋 Paste text')
+    expect(await b.eval(save), 'no Save in the New bill card')
+    await b.waitText('✓ Saved')
+    expect((await call(tok.anna, 'GET', '/profile')).receiptOpenIn === 'Text', 'not saved as Text')
+    const href = () => b.eval(`[...document.querySelectorAll('aside nav a')].find(a => a.innerText.includes('New bill'))?.getAttribute('href')`)
+    expect((await href()) === '/bills/new/paste', `➕ New bill → ${await href()}`)
+    const draft = await apiDraft('decimal-comma')
+    await b.goto(`${URL0}/bills/new?receipt=${draft.id}`)
+    // The box still has the receipt text from the Paste text step above, so it asks first.
+    await b.waitText('Replace the text?', 20000)
+    expect((await b.path()).startsWith('/bills/new/paste'), `the link went to ${await b.path()}`)
+    await b.click('main button', 'Replace')
+    await b.waitFor('location.pathname + location.search === "/bills/new/paste?preview=1"', 20000)
+    expect((await field('main textarea')) === draft.text, 'the link didn’t open the text')
+    await b.goto(`${URL0}/profile`)
+    await b.waitText('New bill opens')
+    await b.click('main label', '📝 Form')
+    expect(await b.eval(save), 'no Save in the New bill card')
+    await b.waitText('✓ Saved')
+    await b.waitFor(`[...document.querySelectorAll('aside nav a')].find(a => a.innerText.includes('New bill'))?.getAttribute('href') === '/bills/new'`)
+    await b.goto(`${URL0}/bills/new/paste`)
+    await loaded('Bill text')
+    await b.fill('main textarea', '')
   })
 
   await step('Exchange: two amounts, create the drafts, accept', async () => {

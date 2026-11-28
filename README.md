@@ -7,7 +7,7 @@ spendings. It's a **Telegram bot** and a **web app** on the same data:
 - **Telegram bot:** add bills in a short text format, finalize them, see debts, spendings and bills, exchange
   currencies with someone (`/ExchangeDebt`), and get notified about the bills of people who let you subscribe.
 - **Web app:** the same and more, from a browser: 💸 Debts, 🧾 Bills (with a bill's lines, payments and ledger, and
-  a draft edited in the same form as a new bill), ➕ New bill (a form or the bot's text format, with a preview), 🔁 Exchange (two draft bills,
+  a draft edited in the same form as a new bill), ➕ New bill (a form or the bot's text format, with a preview, or filled from a receipt photo), 🔁 Exchange (two draft bills,
   accepted in one step), 📊 Spendings, 👥 Contacts, 🔔 Subscriptions (and read-only "following" of people who let
   you), 👤 Profile (with personal API tokens), and 🛠 Admin (users, merging duplicate users, all bills). Sign in with the Telegram Login Widget,
   or with an optional login and password.
@@ -34,7 +34,7 @@ waits for healthy Postgres and RabbitMQ and applies the database migrations on s
 | `DebtBot_DebtBot__ForwardedHeaders__Enabled` (and `__KnownProxies`, `__KnownNetworks`) | Behind a reverse proxy: take the client IP and scheme from `X-Forwarded-For`/`X-Forwarded-Proto`, so the per-IP sign-in limit sees real clients. Off by default. |
 | `DebtBot_DebtBot__ApiTokens__RateLimitPerMinute`, `__MaxActivePerUser` | Optional: requests a minute per API token (120; 0 turns the limit off) and active tokens per user (20). See "Calling the API". |
 | `DebtBot_DebtBot__Telegram__LogBotToken`, `__LogChatId` | Optional: send error logs to a Telegram chat. |
-| `DebtBot_DebtBot__Llm__ApiKey` | Optional, a secret: turns on reading receipt photos. See "Receipts (optional)". |
+| `DebtBot_DebtBot__Llm__ApiKey`, `DebtBot_DebtBot__WebUrl` | Optional: the OpenRouter key (a secret) turns on reading receipt photos; the site's public URL adds the bot's "Open in the web form" button. See "Receipts (optional)". |
 
 **Telegram sign-in on the web** needs, besides the bot token:
 1. BotFather `/setdomain` for the bot, set to the domain the web app is served from. The widget only works there.
@@ -50,30 +50,49 @@ More: [`DebtBot.Doc/web-ui/web-sign-in.md`](DebtBot.Doc/web-ui/web-sign-in.md) (
 widget) and [`DebtBot.Doc/web-ui/api.md`](DebtBot.Doc/web-ui/api.md) (the REST API).
 
 ## Receipts (optional)
-DebtBot can read a receipt photo into a bill draft through an AI model on [OpenRouter](https://openrouter.ai) (or any
-OpenAI-compatible API). It's off until a key is set:
+A photo of a receipt can become a bill draft, on the web and in the bot. An AI model on
+[OpenRouter](https://openrouter.ai) (or any OpenAI-compatible API) reads it, and DebtBot checks and tidies the answer:
+the description, date, currency, total with tips and the lines. You then pick the people and payments and save as
+usual; nothing is saved or finalized by the model.
+
+- **On the web:** 🧾 From a receipt on ➕ New bill fills the form; on Paste text it fills the bill text. The photo is
+  shrunk in the browser first (1600 px, JPEG). Warnings (lines that don't add up to the total, a guessed currency, a
+  folded discount) show above the lines. 👤 Profile › ➕ New bill opens picks Form or Paste text for ➕ New bill and the
+  bot's link.
+- **In the bot:** send a receipt photo (or an image file) in a private chat. In a group the bot reads a photo only
+  when its caption mentions the bot (`@<botname>`), so other shared photos are never sent anywhere. The bot answers with
+  the bill as `/AddBill` text in a code block: copy it, change the people and payers (they're you for now), and send it
+  back. With `WebUrl` set, an **Open in the web form** button opens the same draft on the web (for 15 minutes, only
+  for you). `/Format` says the same.
+- **Discounts** are folded into the lines (one under an item comes off that item; a whole-receipt one is spread over
+  all lines), so no negative line reaches the bill and the total stays exact.
+
+**Turn it on** with an OpenRouter API key; without one the buttons are hidden and the bot says it isn't set up:
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `DebtBot_DebtBot__Llm__ApiKey` | (empty) | **A secret.** Set it as an environment variable (or user secrets), never in `appsettings.json` or a committed file. Empty turns the feature off. |
-| `DebtBot_DebtBot__Llm__Model` | `nvidia/nemotron-3.5-super-vl:free` | must take images; ideally structured output |
-| `DebtBot_DebtBot__Llm__FallbackModels` | `google/gemma-4-31b-it:free` | comma-separated, tried by OpenRouter when the first fails |
-| `DebtBot_DebtBot__Llm__BaseUrl` | `https://openrouter.ai/api/v1` | e.g. a local Ollama's `http://host:11434/v1` |
-| `DebtBot_DebtBot__Llm__ResponseFormat` | `json_schema` | `json_object` for APIs without structured output |
+| `DebtBot_DebtBot__WebUrl` | (empty) | The site's public URL, e.g. `https://debts.example.com`, for the bot's button. Empty, or a link Telegram refuses (`localhost`, a host without a dot), leaves the button out. |
+| `DebtBot_DebtBot__Llm__Model` | `nvidia/nemotron-3.5-super-vl:free` | Must take images; ideally structured output. |
+| `DebtBot_DebtBot__Llm__FallbackModels` | `google/gemma-4-31b-it:free` | Comma-separated; OpenRouter tries them when the first fails. |
+| `DebtBot_DebtBot__Llm__BaseUrl` | `https://openrouter.ai/api/v1` | E.g. a local Ollama's `http://host:11434/v1`. |
+| `DebtBot_DebtBot__Llm__ResponseFormat` | `json_schema` | `json_object` for APIs without structured output. |
 | `DebtBot_DebtBot__Llm__TimeoutSeconds` | `45` | |
-| `DebtBot_DebtBot__Llm__UserHourlyLimit`, `__UserDailyLimit` | `10`, `30` | receipts per user, web, API tokens and bot together |
-| `DebtBot_DebtBot__WebUrl` | (empty) | the site's public URL, e.g. `https://debts.example.com`, for the bot's "Open in the web form" button; empty (or a link Telegram refuses, such as `localhost`) leaves the button out |
+| `DebtBot_DebtBot__Llm__UserHourlyLimit`, `__UserDailyLimit` | `10`, `30` | Receipts per user in a rolling hour and day: the web, API tokens and the bot together. Every read that reaches the model counts. |
 
-Free OpenRouter models allow 20 requests a minute, and 50 a day, or 1000 a day once $10 of credits has been bought
-(checked 2026-11-27). Free models may log prompts, depending on the provider: check the data policy setting in your
-OpenRouter account. The photo is never stored, and neither is the model's answer; a parsed draft is kept 15 minutes.
-For development without a key, `DebtBot_DebtBot__Llm__Provider=Fake` answers with test fixtures (Development only).
+**The free models** (`:free`, checked 2026-11-27) allow 20 requests a minute, and 50 a day for an account that has
+never bought credits, or 1000 a day once $10 of credits has been bought. When OpenRouter is busy or out of quota,
+the user is told to try later or fill the bill in by hand. The model list changes often, which is why it's a setting.
 
-**In the bot:** send a receipt photo (or an image file) in a private chat, or in a group with the bot mentioned in
-the caption (`@<botname>`; other group photos are ignored). The bot answers with the bill in the `/AddBill` text format
-in a code block: copy it, change the people and payers (they're you for now), and send it back. Discounts are already
-folded into the lines. The first photo in a chat gets the privacy note; later replies a short footer. `/Format` says
-the same.
+**Privacy:** the photo goes to OpenRouter and the model's provider. Free models may log prompts and use them for
+training, depending on the provider, so check the data policy setting in your OpenRouter account. Users see the note
+*"The receipt is sent to an AI service (OpenRouter, model …) to read it. Don't send receipts with personal data you
+don't want to share."* every time on the web, and the first time in each bot chat (then a short footer). DebtBot never
+stores the photo or the model's answer; the parsed draft is kept in memory for 15 minutes. Logs have only the timing,
+model, outcome and token counts.
+
+For development without a key, `DebtBot_DebtBot__Llm__Provider=Fake` answers with the test fixtures (Development
+only; the e2e stack uses it). The API is in [`api.md`](DebtBot.Doc/web-ui/api.md), "Receipts".
 
 ## Calling the API
 Scripts and apps call the REST API with a personal API token. Make one on 👤 Profile › API tokens: give it a name,
