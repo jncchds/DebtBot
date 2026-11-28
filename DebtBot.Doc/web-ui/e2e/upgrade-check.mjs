@@ -1,7 +1,9 @@
 // Upgrade path, step 2 (since series-2 T3): after starting this branch's image on the database main made and
-// upgrade-seed.mjs described. Checks that only the new migration applied, that every list main showed is unchanged
+// upgrade-seed.mjs described. Checks that only the new migrations applied (since receipts T4: ReceiptOpenIn and
+// TelegramChatStates), that every list main showed is unchanged
 // (new fields may be added, nothing else may differ), that an old draft opens as the New bill form in the browser and
-// saves with PUT Bills/{id}, and that API tokens work on the upgraded database.
+// saves with PUT Bills/{id}, that API tokens work on the upgraded database, and
+// that receipts work for an old user.
 import { mkdirSync, readFileSync } from 'node:fs'
 import { launch } from './lib/cdp.mjs'
 import { URL0, call, mint, raw, sql, waitForApp } from './lib/api.mjs'
@@ -18,8 +20,14 @@ const check = (name, ok, detail = '') => {
 
 const migrations = sql('select "MigrationId" from "__EFMigrationsHistory" order by 1').split('\n')
 const added = migrations.filter((m) => !before.migrations.includes(m))
-check('only ApiTokens applied on top of main', added.length === 1 && added[0].endsWith('_ApiTokens') && before.migrations.every((m) => migrations.includes(m)), added.join(', '))
-check('the ApiTokens table exists and is empty', sql('select count(*) from "ApiTokens"') === '0')
+// Since receipts T4, main is the series-2 merge (API tokens) plus build versioning; this branch adds the receipts.
+check(
+  'only ReceiptOpenIn and TelegramChatStates applied on top of main',
+  added.length === 2 && added[0].endsWith('_ReceiptOpenIn') && added[1].endsWith('_TelegramChatStates') && before.migrations.every((m) => migrations.includes(m)) && before.migrations.some((m) => m.endsWith('_ApiTokens')),
+  added.join(', '),
+)
+check('the TelegramChatStates table exists and is empty', sql('select count(*) from "TelegramChatStates"') === '0')
+check('every old user has receiptOpenIn Form (0)', sql('select count(*) from "Users" where "ReceiptOpenIn" <> 0') === '0' && Number(sql('select count(*) from "Users"')) > 5)
 
 /** `b` has every value `a` has (deeply); extra keys in `b` are new fields and fine. Returns the first difference. */
 function diff(a, b, path = '') {
@@ -98,6 +106,15 @@ try {
 } finally {
   await b.close()
 }
+
+// ---------- Receipts on the upgraded database (the fake provider, compose.e2e.yml) ----------
+const prof = await call(who.anna, 'GET', '/profile')
+check('Profile of an old user: receiptOpenIn Form', prof.receiptOpenIn === 'Form', JSON.stringify(prof))
+const form = new FormData()
+form.append('image', new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')], { type: 'image/png' }), 'cafe-eur.png')
+const rd = await fetch(`${URL0}/api/v1/Bills/receipt`, { method: 'POST', headers: { Authorization: `Bearer ${who.boris}` }, body: form })
+const rdBody = await rd.json().catch(() => null)
+check('a receipt reads for an old user (the text with his stored @username)', rd.status === 200 && rdBody.text.includes('39.50 @boris_iv'), `${rd.status}`)
 
 // ---------- API tokens on the upgraded database ----------
 const created = await call(who.boris, 'POST', '/profile/tokens', { name: 'After the upgrade', scope: 'Read', expiresInDays: 30 })

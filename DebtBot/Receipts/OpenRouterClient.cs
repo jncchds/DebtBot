@@ -116,6 +116,15 @@ public sealed class OpenRouterClient : ILlmClient
             }
             : new JsonObject { ["type"] = "json_object" };
         body["temperature"] = 0;
+        var reasoning = request.Reasoning?.Trim().ToLowerInvariant();
+        if (reasoning is "off" or "none" or "false")
+        {
+            body["reasoning"] = new JsonObject { ["enabled"] = false };
+        }
+        else if (reasoning is "low" or "medium" or "high")
+        {
+            body["reasoning"] = new JsonObject { ["effort"] = reasoning };
+        }
         return body;
     }
 

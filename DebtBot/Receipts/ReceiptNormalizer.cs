@@ -2,6 +2,7 @@ using DebtBot.Models.Receipt;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace DebtBot.Receipts;
 
@@ -81,9 +82,26 @@ public static class ReceiptNormalizer
                 continue;
             }
 
-            if (TryParseAmount(Raw(item, "quantity"), out var quantity) && quantity > 0 && quantity != 1)
+            // A printed count in front of the name ("2xLatte Macchiato", "3 x Beer") is the quantity (receipts T4: the
+            // real model without reasoning left it in the name).
+            var counted = LeadingCount.Match(name);
+            decimal? printedCount = null;
+            if (counted.Success)
             {
-                name = name.Length == 0 ? "" : $"{name} ×{quantity.ToString("0.###", CultureInfo.InvariantCulture)}";
+                name = name[counted.Length..];
+                printedCount = int.Parse(counted.Groups[1].Value, CultureInfo.InvariantCulture);
+            }
+
+            var hasQuantity = TryParseQuantity(Raw(item, "quantity"), out var quantity) && quantity > 0;
+            if (!hasQuantity && printedCount is { } count and > 0)
+            {
+                quantity = count;
+                hasQuantity = true;
+            }
+
+            if (hasQuantity && quantity != 1)
+            {
+                name = name.Length == 0 ? "" : $"{name} ×{quantity.ToString("0.####", CultureInfo.InvariantCulture)}";
             }
 
             if (draft.Lines.Count == MaxItems)
@@ -257,9 +275,20 @@ public static class ReceiptNormalizer
         return null;
     }
 
+    /// <summary>"2x", "2 x ", "3×" in front of an item's name, followed by a letter.</summary>
+    private static readonly Regex LeadingCount = new(@"^\s*(\d{1,3})\s*[x×]\s*(?=\p{L})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>The first number in a printed quantity: "6 X 0,22" is 6, "0,5484kg x E 2,79/kg" is 0.5484 (receipts T4).</summary>
+    public static bool TryParseQuantity(string? raw, out decimal value)
+    {
+        value = 0;
+        var first = raw is null ? Match.Empty : Regex.Match(raw, @"\d+(?:[.,']\d+)*");
+        return first.Success && TryParseAmount(first.Value, out value);
+    }
+
     /// <summary>
     /// A printed amount: spaces, signs and letters dropped. With both <c>.</c> and <c>,</c> the last one is the
-    /// decimal separator; a single <c>,</c> followed by one or two digits is a decimal comma, other commas group
+    /// decimal separator; a single <c>,</c> followed by other than exactly 3 digits is a decimal comma, other commas group
     /// thousands; several dots group thousands. A leading or trailing minus, or parentheses, make it negative.
     /// </summary>
     public static bool TryParseAmount(string? raw, out decimal value)
@@ -299,7 +328,8 @@ public static class ReceiptNormalizer
         else if (lastComma >= 0)
         {
             var digitsAfter = s.Length - lastComma - 1;
-            s = s.Count(c => c == ',') == 1 && digitsAfter is 1 or 2
+            // Thousands groups have exactly 3 digits, so "0,5484" (a weight) and "12,5" are decimal commas.
+            s = s.Count(c => c == ',') == 1 && digitsAfter != 3
                 ? s.Replace(',', '.')
                 : s.Replace(",", "");
         }

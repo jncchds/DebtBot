@@ -80,12 +80,37 @@ public class ReceiptDiscountTests
     }
 
     [Fact]
-    public void A_plain_discount_after_the_last_item_is_the_receipts()
+    public void A_percentage_of_all_the_items_after_the_last_item_is_the_receipts()
     {
+        // 10% of 10.00 (all the items), not of B (6.00).
         var draft = Normalize("EUR", "9.00", ("A", "4.00"), ("B", "6.00"), ("Discount 10%", "-1.00"));
 
         Assert.Equal([3.60m, 5.40m], Amounts(draft));
         Assert.Equal(ReceiptWarnings.DiscountSpread, Assert.Single(draft.Warnings).Code);
+    }
+
+    [Fact]
+    public void A_percentage_of_the_item_above_is_that_items()
+    {
+        var draft = Normalize("EUR", "9.40", ("A", "4.00"), ("B", "6.00"), ("Discount 10%", "-0.60"));
+
+        Assert.Equal([4.00m, 5.40m], Amounts(draft));
+        Assert.Equal(ReceiptWarnings.DiscountFolded, Assert.Single(draft.Warnings).Code);
+    }
+
+    [Theory]
+    [InlineData("Rabat")]
+    [InlineData("Discount")]
+    [InlineData("Sconto")]
+    public void A_plain_discount_under_the_last_item_is_that_items(string name)
+    {
+        // The real Biedronka receipt (receipts T4): "Rabat -2,00" printed under the last item, then its new price.
+        var draft = Normalize("PLN", "8.27", ("ChlebPszen-Zyt550g", "1,99"), ("Ser ż.Świat. 150g", "3,29"), ("Polędw łos 100g", "4,99"), (name, "-2,00"));
+
+        Assert.Equal([1.99m, 3.29m, 2.99m], Amounts(draft));
+        var warning = Assert.Single(draft.Warnings);
+        Assert.Equal(ReceiptWarnings.DiscountFolded, warning.Code);
+        Assert.Equal("Polędw łos 100g", warning.Params["item"]);
     }
 
     [Fact]
@@ -112,17 +137,18 @@ public class ReceiptDiscountTests
     [Fact]
     public void Several_discounts()
     {
-        var draft = Normalize("EUR", "8.25",
+        // "Discount 5%" is 5% of all the items (10.00), so it's the receipt's.
+        var draft = Normalize("EUR", "8.20",
             ("Milk", "2.00"), ("Discount", "-0.50"),
             ("Bread", "3.00"), ("Cheese", "5.00"),
-            ("Loyalty card", "-0.80"), ("Discount 5%", "-0.45"));
+            ("Loyalty card", "-0.80"), ("Discount 5%", "-0.50"));
 
         Assert.Equal(["Milk", "Bread", "Cheese"], Names(draft));
-        // Milk 2.00 − 0.50 = 1.50, then 1.25 spread over 1.50, 3.00 and 5.00.
-        Assert.Equal([1.30m, 2.61m, 4.34m], Amounts(draft));
-        Assert.Equal(8.25m, draft.Lines.Sum(l => l.Subtotal));
+        // Milk 2.00 − 0.50 = 1.50, then 1.30 spread over 1.50, 3.00 and 5.00.
+        Assert.Equal([1.29m, 2.59m, 4.32m], Amounts(draft));
+        Assert.Equal(8.20m, draft.Lines.Sum(l => l.Subtotal));
         Assert.Equal([ReceiptWarnings.DiscountFolded, ReceiptWarnings.DiscountSpread, ReceiptWarnings.DiscountSpread], Codes(draft));
-        Assert.Equal(["0.50", "0.80", "0.45"], draft.Warnings.Select(w => w.Params["amount"]));
+        Assert.Equal(["0.50", "0.80", "0.50"], draft.Warnings.Select(w => w.Params["amount"]));
         Assert.DoesNotContain(ReceiptWarnings.LinesTotalMismatch, Codes(draft));
     }
 

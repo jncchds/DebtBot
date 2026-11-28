@@ -21,6 +21,8 @@ services:
       - DebtBot_DebtBot__Telegram__LogLevel__Default=
       # OpenRouter API key for reading receipt photos (a secret). When empty, "From a receipt" is hidden.
       # - DebtBot_DebtBot__Llm__ApiKey=
+      # The site's public URL (e.g. https://debts.example.com), for the bot's "Open in the web form" button under a receipt.
+      # - DebtBot_DebtBot__WebUrl=
     # Start only when Postgres and RabbitMQ accept connections, so a cold `up` doesn't fail the migrations.
     depends_on:
       db:

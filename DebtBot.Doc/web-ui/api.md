@@ -231,7 +231,7 @@ interface ReceiptDraft {
 - **Lines** arrive in printed order, at most 100, names on one line and at most 200 characters, `×<quantity>` added when the quantity isn't 1. Amounts are rounded to the currency's minor units and never "fixed".
 - **Discounts** (receipts T2): a negative line never reaches the draft, the text or the form, and the lines' sum (so the total) is unchanged:
   - one right under an item is subtracted from that item (`discountFolded`);
-  - one with no item above it, or that reads as a whole-receipt discount (loyalty, coupon, card, bonus, promo, voucher… in several languages, or a plain "Discount" after the last item), is spread over all lines in proportion to their amounts, rounded to the currency's minor units, with the remainder on the largest line (`discountSpread`). So is one that would take its item to zero or below;
+  - one with no item above it, or that reads as a whole-receipt discount (loyalty, coupon, card, bonus, promo, voucher… in several languages, or a "Discount 10%" that is 10% of all the items rather than of the item above; since receipts T4 a plain "Discount"/"Rabat" under the last item is that item's), is spread over all lines in proportion to their amounts, rounded to the currency's minor units, with the remainder on the largest line (`discountSpread`). So is one that would take its item to zero or below;
   - discounts as big as all the lines together are left out (`discountSkipped`, and then `linesTotalMismatch`).
 - **`message`** on each warning is its English wording, the same one the bot sends (`ReceiptWarningText`); the web can show it as is.
 - **Warnings** (codes and params):
@@ -271,6 +271,8 @@ interface ReceiptDraft {
 
 - **Limits:** per user, `Llm:UserHourlyLimit` (10) in a rolling hour and `Llm:UserDailyLimit` (30) in a rolling day, counted together for the web, API tokens and the bot. Every call that reaches the model counts, failed or not; calls refused before that (feature off, bad image, read-only token) don't. The counts are in memory, so a restart resets them. API tokens also keep their per-token limit.
 - **Retries:** the server asks the model at most twice: once more on invalid JSON, an answer off the schema, a 5xx or a timeout. Busy (429/402) and not-a-receipt aren't retried.
+- **The web's use** (receipts T3): `/bills/new/receipt` and `/bills/new/paste/receipt` post the shrunk photo (JPEG, at most 1600 px, about 1 MB) and fill the page; the client retries once on a 5xx, `timeout` or a broken connection, never on `busy`. The bot's link `/bills/new?receipt=<id>` reads `GET Bills/receipt/{id}`.
+- **Development only:** `POST dev/telegram/update` (admin, 404 outside Development, hidden from Swagger) runs a Bot API update through the real update handler without Telegram: a multipart form with `update` (the update's JSON) and an optional `file` (served as the photo's download). It returns `{ replies, downloads }`, the messages the bot would have sent. The e2e set drives the bot's receipt path with it.
 
 ## API tokens (series 2, T2)
 Personal access tokens let a script or an app call the API as the user, with every access rule above applying unchanged.

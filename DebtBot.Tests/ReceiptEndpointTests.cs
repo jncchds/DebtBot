@@ -180,7 +180,7 @@ public sealed class ReceiptEndpointTests : IAsyncDisposable
         Assert.Equal("image/jpeg", request.ImageMediaType);
         Assert.Equal(Jpeg, request.Image);
         Assert.Equal(LlmResponseFormat.JsonSchema, request.Format);
-        Assert.Equal(["nvidia/nemotron-3.5-super-vl:free", "google/gemma-4-31b-it:free"], request.Models);
+        Assert.Equal(["nvidia/nemotron-3.5-super-vl:free", "particle-ai/particle-1:free", "google/gemma-4-31b-it:free"], request.Models);
         Assert.Equal("cafe-eur.jpg", request.Hint);
     }
 
@@ -468,6 +468,21 @@ public sealed class ReceiptEndpointTests : IAsyncDisposable
         await Restart(new Dictionary<string, string?> { ["DebtBot:Llm:ResponseFormat"] = "json_object" });
         await Post(_h.Jwt(_anna), Jpeg);
         Assert.Equal(LlmResponseFormat.JsonObject, Assert.Single(Fake.Requests).Format);
+    }
+
+    [Fact]
+    public async Task Reasoning_is_a_setting_off_by_default()
+    {
+        await Post(_h.Jwt(_anna), Jpeg);
+        Assert.Equal("off", Assert.Single(Fake.Requests).Reasoning);
+    }
+
+    [Fact]
+    public async Task Reasoning_is_a_setting()
+    {
+        await Restart(new Dictionary<string, string?> { ["DebtBot:Llm:Reasoning"] = "low" });
+        await Post(_h.Jwt(_anna), Jpeg);
+        Assert.Equal("low", Assert.Single(Fake.Requests).Reasoning);
     }
 
     // --- the Profile setting ---

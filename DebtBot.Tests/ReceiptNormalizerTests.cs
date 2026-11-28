@@ -24,6 +24,26 @@ public class ReceiptNormalizerTests
         "cafe-eur", "supermarket-discount", "decimal-comma", "dollar-ambiguous", "tips-outside",
     };
 
+    // --- quantities (receipts T4: what the real model sent without reasoning) ---
+
+    [Theory]
+    [InlineData("ACQUA S.ANGELO NATUR", "6 X 0,22", "ACQUA S.ANGELO NATUR ×6")]
+    [InlineData("MELE GRANNY SMITH", "0,5484kg x E 2,79/kg", "MELE GRANNY SMITH ×0.5484")]
+    [InlineData("2xLatte Macchiato", "2", "Latte Macchiato ×2")]
+    [InlineData("1xGloki", "1", "Gloki")]
+    [InlineData("3 x Beer", null, "Beer ×3")]
+    [InlineData("2×Pizza", null, "Pizza ×2")]
+    [InlineData("4x4 Tyres", null, "4x4 Tyres")] // a digit after the x: part of the name
+    [InlineData("Apples", "1.235", "Apples ×1.235")]
+    [InlineData("Water", "kg", "Water")]
+    public void A_printed_quantity_reads_its_first_number_and_a_count_leaves_the_name(string name, string? quantity, string expected)
+    {
+        var q = quantity is null ? "" : $""", "quantity": "{quantity}" """;
+        var draft = ReceiptNormalizer.Normalize(Answer($$"""{ "isReceipt": true, "currency": "EUR", "items": [ { "name": "{{name}}", "amount": "1.00"{{q}} } ], "total": "1.00" }"""), null);
+
+        Assert.Equal(expected, Assert.Single(draft.Lines).Description);
+    }
+
     // --- numbers ---
 
     [Theory]
@@ -34,6 +54,8 @@ public class ReceiptNormalizerTests
     [InlineData("4 574,50", "4574.50")]
     [InlineData("1'234.50", "1234.50")]
     [InlineData("12,5", "12.5")]
+    [InlineData("0,5484", "0.5484")] // a weight in kg (receipts T4, a real Italian receipt)
+    [InlineData("1,2345", "1.2345")]
     [InlineData("7,00", "7.00")]
     [InlineData("1,234", "1234")]
     [InlineData("1,234,567", "1234567")]
