@@ -231,7 +231,7 @@ interface ReceiptDraft {
 - **Lines** arrive in printed order, at most 100, names on one line and at most 200 characters, `×<quantity>` added when the quantity isn't 1. Amounts are rounded to the currency's minor units and never "fixed".
 - **Discounts** (receipts T2): a negative line never reaches the draft, the text or the form, and the lines' sum (so the total) is unchanged:
   - one right under an item is subtracted from that item (`discountFolded`);
-  - one with no item above it, or that reads as a whole-receipt discount (loyalty, coupon, card, bonus, promo, voucher… in several languages, or a plain "Discount" after the last item), is spread over all lines in proportion to their amounts, rounded to the currency's minor units, with the remainder on the largest line (`discountSpread`). So is one that would take its item to zero or below;
+  - one with no item above it, or that reads as a whole-receipt discount (loyalty, coupon, card, bonus, promo, voucher… in several languages, or a "Discount 10%" that is 10% of all the items rather than of the item above; since receipts T4 a plain "Discount"/"Rabat" under the last item is that item's), is spread over all lines in proportion to their amounts, rounded to the currency's minor units, with the remainder on the largest line (`discountSpread`). So is one that would take its item to zero or below;
   - discounts as big as all the lines together are left out (`discountSkipped`, and then `linesTotalMismatch`).
 - **`message`** on each warning is its English wording, the same one the bot sends (`ReceiptWarningText`); the web can show it as is.
 - **Warnings** (codes and params):

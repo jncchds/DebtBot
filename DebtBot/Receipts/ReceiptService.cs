@@ -180,6 +180,7 @@ public sealed class ReceiptService : IReceiptService
         var request = new LlmRequest
         {
             Models = settings.AllModels(),
+            Reasoning = settings.Reasoning,
             SystemPrompt = ReceiptSchema.SystemPrompt,
             UserText = ReceiptSchema.UserText,
             Image = input.Image,

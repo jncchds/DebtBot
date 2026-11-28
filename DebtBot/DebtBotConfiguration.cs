@@ -50,6 +50,12 @@
         /// <summary>Optional <c>HTTP-Referer</c> header (OpenRouter shows it as the app's site).</summary>
         public string? Referer { get; set; }
         public int TimeoutSeconds { get; set; } = 45;
+        /// <summary>
+        /// OpenRouter's <c>reasoning</c> for thinking models: empty leaves the model's default, <c>off</c> turns it off,
+        /// <c>low</c>/<c>medium</c>/<c>high</c> set the effort. Receipts T4: the default model spent about 5000 reasoning
+        /// tokens (20–45 s, some timeouts) on a receipt; off reads the same receipts in a few seconds.
+        /// </summary>
+        public string? Reasoning { get; set; } = "off";
         /// <summary>Receipts a user may parse in a rolling hour (web, API token and bot together).</summary>
         public int UserHourlyLimit { get; set; } = 10;
         /// <summary>Receipts a user may parse in a rolling day.</summary>

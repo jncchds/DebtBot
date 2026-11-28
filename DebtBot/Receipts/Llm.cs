@@ -30,6 +30,8 @@ public sealed class LlmRequest
     public required string SchemaName { get; init; }
     public required JsonNode Schema { get; init; }
     public LlmResponseFormat Format { get; init; } = LlmResponseFormat.JsonSchema;
+    /// <summary>OpenRouter's <c>reasoning</c>: null or empty leaves the model's default, <c>off</c> turns it off, <c>low</c>, <c>medium</c> or <c>high</c> set the effort.</summary>
+    public string? Reasoning { get; init; }
     /// <summary>Only for the fake client: which fixture to answer with (for example the uploaded file's name).</summary>
     public string? Hint { get; init; }
 }

@@ -470,6 +470,21 @@ public sealed class ReceiptEndpointTests : IAsyncDisposable
         Assert.Equal(LlmResponseFormat.JsonObject, Assert.Single(Fake.Requests).Format);
     }
 
+    [Fact]
+    public async Task Reasoning_is_a_setting_off_by_default()
+    {
+        await Post(_h.Jwt(_anna), Jpeg);
+        Assert.Equal("off", Assert.Single(Fake.Requests).Reasoning);
+    }
+
+    [Fact]
+    public async Task Reasoning_is_a_setting()
+    {
+        await Restart(new Dictionary<string, string?> { ["DebtBot:Llm:Reasoning"] = "low" });
+        await Post(_h.Jwt(_anna), Jpeg);
+        Assert.Equal("low", Assert.Single(Fake.Requests).Reasoning);
+    }
+
     // --- the Profile setting ---
 
     [Fact]

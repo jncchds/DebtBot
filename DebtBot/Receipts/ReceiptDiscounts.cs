@@ -11,7 +11,7 @@ namespace DebtBot.Receipts;
 /// <list type="bullet">
 /// <item>A discount right under an item is subtracted from that item (<see cref="ReceiptWarnings.DiscountFolded"/>).</item>
 /// <item>A discount with no item above it, or one that reads as a whole-receipt discount (loyalty, coupon, card,
-/// bonus, a plain "Discount" after the last item…), is spread over all lines in proportion to their amounts,
+/// bonus…, or a "Discount 10%" that is 10% of all the items rather than of the item above), is spread over all lines in proportion to their amounts,
 /// rounded to the currency's minor units, with the rounding remainder on the largest line
 /// (<see cref="ReceiptWarnings.DiscountSpread"/>).</item>
 /// <item>A discount that would take the item above it to zero or below is spread instead.</item>
@@ -28,10 +28,8 @@ public static class ReceiptDiscounts
         + @"|treue|gutschein|kunden|fid[eé]lit|bon d'achat|fedelt|tessera|buono|cup[oó]n",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    /// <summary>A plain "Discount" (with at most a percentage or a number): an item's or the receipt's, by its place.</summary>
-    private static readonly Regex Generic = new(
-        @"^\s*(discount|скидка|rabatt|remise|r[eé]duction|sconto|descuento|desconto|korting|rabat|zni[zż]ka|indirim|sleva)[\s\d.,%:*()×x-]*$",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    /// <summary>A percentage in a discount's name ("Discount 10%", "Rabat -15 %").</summary>
+    private static readonly Regex Percent = new(@"(\d+(?:[.,]\d+)?)\s*%", RegexOptions.CultureInvariant);
 
     public static List<ReceiptDraftLine> Fold(List<ReceiptDraftLine> lines, string? currency, List<ReceiptWarning> warnings)
     {
@@ -54,10 +52,12 @@ public static class ReceiptDiscounts
 
             var amount = -line.Subtotal;
             var item = result.Count > 0 ? result[^1] : null;
-            var trailing = lines.Skip(i + 1).All(l => l.Subtotal < 0);
+            // A plain "Discount"/"Rabat" under the last item is that item's (receipts T4: Biedronka prints "Rabat"
+            // under each discounted item, the last one included), unless its percentage is of the whole receipt.
             var whole = item is null
                 || WholeReceipt.IsMatch(line.Description)
-                || (trailing && result.Count > 1 && Generic.IsMatch(line.Description));
+                || (result.Count > 1 && IsPercentOf(line.Description, amount, lines.Where(l => l.Subtotal > 0).Sum(l => l.Subtotal))
+                    && !IsPercentOf(line.Description, amount, item!.Subtotal));
 
             if (!whole && item!.Subtotal - amount > 0)
             {
@@ -91,6 +91,20 @@ public static class ReceiptDiscounts
         }
 
         return result;
+    }
+
+    /// <summary>Whether the name has a percentage that is <paramref name="amount"/> of <paramref name="of"/> (within a cent and 1%).</summary>
+    private static bool IsPercentOf(string name, decimal amount, decimal of)
+    {
+        var match = Percent.Match(name);
+        if (!match.Success || of <= 0
+            || !decimal.TryParse(match.Groups[1].Value.Replace(',', '.'), System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out var percent))
+        {
+            return false;
+        }
+
+        var expected = of * percent / 100m;
+        return Math.Abs(expected - amount) <= Math.Max(0.01m, expected * 0.01m);
     }
 
     /// <summary>

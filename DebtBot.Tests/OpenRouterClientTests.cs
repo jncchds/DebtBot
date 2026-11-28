@@ -140,6 +140,32 @@ public class OpenRouterClientTests
         Assert.Contains("\"isReceipt\"", body["messages"]![0]!["content"]!.GetValue<string>());
     }
 
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("", null)]
+    [InlineData("off", """{"enabled":false}""")]
+    [InlineData(" Off ", """{"enabled":false}""")]
+    [InlineData("low", """{"effort":"low"}""")]
+    [InlineData("high", """{"effort":"high"}""")]
+    [InlineData("whatever", null)]
+    public async Task Reasoning_is_sent_only_when_set(string? setting, string? expected)
+    {
+        Answer(HttpStatusCode.OK, Completion("{}"));
+
+        await Client().CompleteJsonAsync(new LlmRequest
+        {
+            Models = _settings.AllModels(),
+            SystemPrompt = ReceiptSchema.SystemPrompt,
+            UserText = ReceiptSchema.UserText,
+            SchemaName = ReceiptSchema.Name,
+            Schema = ReceiptSchema.Strict(),
+            Reasoning = setting,
+        }, CancellationToken.None);
+
+        var body = JsonNode.Parse(_handler.Body!)!.AsObject();
+        Assert.Equal(expected, body.ContainsKey("reasoning") ? body["reasoning"]!.ToJsonString() : null);
+    }
+
     [Fact]
     public async Task An_answer_gives_the_json_the_model_and_the_tokens()
     {
