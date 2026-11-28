@@ -180,7 +180,7 @@ public sealed class ReceiptEndpointTests : IAsyncDisposable
         Assert.Equal("image/jpeg", request.ImageMediaType);
         Assert.Equal(Jpeg, request.Image);
         Assert.Equal(LlmResponseFormat.JsonSchema, request.Format);
-        Assert.Equal(["nvidia/nemotron-3.5-super-vl:free", "google/gemma-4-31b-it:free"], request.Models);
+        Assert.Equal(["nvidia/nemotron-3.5-super-vl:free", "particle-ai/particle-1:free", "google/gemma-4-31b-it:free"], request.Models);
         Assert.Equal("cafe-eur.jpg", request.Hint);
     }
 

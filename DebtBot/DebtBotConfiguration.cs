@@ -29,6 +29,9 @@
     /// (<c>response_format</c> only, so <c>json_object</c>), and the <c>openrouter/free</c> router.
     /// <c>inclusionai/ling-3.2-flash</c> no longer has a free variant. Free limits on that date: 20 requests a
     /// minute, and 50 a day (under $10 of credits ever bought) or 1000 a day (at least $10).
+    /// Receipts T4 (2026-11-28, a real run on 4 receipts): nemotron read all of them (2.5–8 s with reasoning off);
+    /// particle-1 read them as well and faster, but its free endpoint was sometimes busy (429); gemma's free endpoint
+    /// answered 429 every time. Hence the fallbacks: particle-1, then gemma.
     /// </remarks>
     public class LlmConfiguration
     {
@@ -42,7 +45,7 @@
         /// <summary>Must take images and, ideally, structured output (see the remarks for the 2026-11-27 list).</summary>
         public string Model { get; set; } = "nvidia/nemotron-3.5-super-vl:free";
         /// <summary>Comma-separated, sent after <see cref="Model"/> as OpenRouter's <c>models</c> fallback list.</summary>
-        public string? FallbackModels { get; set; } = "google/gemma-4-31b-it:free";
+        public string? FallbackModels { get; set; } = "particle-ai/particle-1:free,google/gemma-4-31b-it:free";
         /// <summary>Secret: an environment variable (<c>DebtBot_DebtBot__Llm__ApiKey</c>) or user secrets, never appsettings. Empty turns the feature off.</summary>
         public string? ApiKey { get; set; }
         /// <summary><c>json_schema</c> (strict structured output) or <c>json_object</c>, for APIs and models without structured output. The schema is in the prompt either way.</summary>

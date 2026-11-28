@@ -74,10 +74,11 @@ usual; nothing is saved or finalized by the model.
 | `DebtBot_DebtBot__Llm__ApiKey` | (empty) | **A secret.** Set it as an environment variable (or user secrets), never in `appsettings.json` or a committed file. Empty turns the feature off. |
 | `DebtBot_DebtBot__WebUrl` | (empty) | The site's public URL, e.g. `https://debts.example.com`, for the bot's button. Empty, or a link Telegram refuses (`localhost`, a host without a dot), leaves the button out. |
 | `DebtBot_DebtBot__Llm__Model` | `nvidia/nemotron-3.5-super-vl:free` | Must take images; ideally structured output. |
-| `DebtBot_DebtBot__Llm__FallbackModels` | `google/gemma-4-31b-it:free` | Comma-separated; OpenRouter tries them when the first fails. |
+| `DebtBot_DebtBot__Llm__FallbackModels` | `particle-ai/particle-1:free,google/gemma-4-31b-it:free` | Comma-separated; OpenRouter tries them in order when the first is busy or fails. |
 | `DebtBot_DebtBot__Llm__BaseUrl` | `https://openrouter.ai/api/v1` | E.g. a local Ollama's `http://host:11434/v1`. |
 | `DebtBot_DebtBot__Llm__ResponseFormat` | `json_schema` | `json_object` for APIs without structured output. |
 | `DebtBot_DebtBot__Llm__TimeoutSeconds` | `45` | |
+| `DebtBot_DebtBot__Llm__Reasoning` | `off` | For thinking models: `off`, `low`, `medium`, `high`, or empty for the model's default. With its default reasoning the default model took 20–45 s a receipt and sometimes timed out; with `off` it read the same receipts in 3–8 s. |
 | `DebtBot_DebtBot__Llm__UserHourlyLimit`, `__UserDailyLimit` | `10`, `30` | Receipts per user in a rolling hour and day: the web, API tokens and the bot together. Every read that reaches the model counts. |
 
 **The free models** (`:free`, checked 2026-11-27) allow 20 requests a minute, and 50 a day for an account that has
