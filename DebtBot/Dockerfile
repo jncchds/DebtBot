@@ -5,8 +5,10 @@ USER app
 WORKDIR /app
 EXPOSE 8080
 
+# The build stages run on the building machine's own platform: their output (static web files, portable
+# .NET assemblies) is the same for every target, and the .NET SDK is slow and can hang under emulation.
 # The web UI (DebtBot/ClientApp): built here and copied into wwwroot of the final image.
-FROM node:22-alpine AS client
+FROM --platform=$BUILDPLATFORM node:22-alpine AS client
 WORKDIR /src/DebtBot/ClientApp
 COPY ["DebtBot/ClientApp/package.json", "DebtBot/ClientApp/package-lock.json", "./"]
 RUN npm ci
@@ -14,7 +16,7 @@ COPY DebtBot/ClientApp/ ./
 # vite writes to ../wwwroot, i.e. /src/DebtBot/wwwroot
 RUN npm run build
 
-FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 # Set by the publish workflow; local builds get 1.0.0.
 ARG VERSION=1.0.0
 ARG COMMIT=local
